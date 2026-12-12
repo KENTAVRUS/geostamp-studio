@@ -9,7 +9,7 @@ from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageEnhance
 from pillow_heif import register_heif_opener
 
 register_heif_opener()
@@ -154,60 +154,155 @@ def description_for_copy(old: str, include_note: bool) -> str:
     return old
 
 
-def write(r, folder, *, include_note=False):
-    src = Path(r["path"])
+LIMITS = {
+    "rotation": (-180, 180, 0), "left": (0, 49, 0), "right": (0, 49, 0),
+    "top": (0, 49, 0), "bottom": (0, 49, 0), "brightness": (0, 200, 100),
+    "contrast": (0, 200, 100), "saturation": (0, 200, 100),
+    "warmth": (-50, 50, 0), "edge": (0, 16000, 0), "quality": (1, 100, 92),
+}
+
+
+def recipe(values):
+    result = {}
+    for key, (low, high, default) in LIMITS.items():
+        value = values.get(key, default)
+        if type(value) is not int or not low <= value <= high:
+            raise ValueError(f"Недопустимое значение {key} ({low}…{high})")
+        result[key] = value
+    for key in ("mirror", "strip"):
+        result[key] = bool(values.get(key))
+    return result
+
+
+def render(src, settings, preview=False):
+    a = recipe(settings)
+    with Image.open(src) as raw:
+        if getattr(raw, "n_frames", 1) != 1:
+            raise ValueError("Для редактора нужен одиночный кадр")
+        if preview:
+            raw.draft("RGB", (1400, 1400))
+        im = ImageOps.exif_transpose(raw)
+        if preview:
+            im.thumbnail((1400, 1400))
+        if im.has_transparency_data:
+            rgba = im.convert("RGBA")
+            im = Image.new("RGB", rgba.size, "white")
+            im.paste(rgba, mask=rgba.getchannel("A"))
+        else:
+            im = im.convert("RGB")
+    if a["mirror"]:
+        im = ImageOps.mirror(im)
+    if a["rotation"]:
+        im = im.rotate(-a["rotation"], Image.Resampling.BICUBIC, expand=True, fillcolor="white")
+    w, h = im.size
+    im = im.crop((w*a["left"]//100, h*a["top"]//100,
+                  w-w*a["right"]//100, h-h*a["bottom"]//100))
+    edge = a["edge"]
+    if edge and (not preview or edge < max(im.size)):
+        size = tuple(max(1, round(d * edge / max(im.size))) for d in im.size)
+        if size[0] * size[1] > 64000000 and not preview:
+            raise ValueError("Уменьшите размер до 64 Мп или меньше")
+        im = im.resize(size, Image.Resampling.LANCZOS)
+    for name, effect in (("brightness", ImageEnhance.Brightness),
+                         ("contrast", ImageEnhance.Contrast), ("saturation", ImageEnhance.Color)):
+        if a[name] != 100:
+            im = effect(im).enhance(a[name] / 100)
+    if a["warmth"]:
+        im = im.point([max(0, min(255, v + shift)) for shift in
+                       (a["warmth"], 0, -a["warmth"]) for v in range(256)])
+    return im
+
+
+def preview(src, values):
+    im = render(src, values, True)
+    im.thumbnail((900, 650))
+    stream = BytesIO()
+    im.save(stream, "JPEG", quality=recipe(values)["quality"])
+    return "data:image/jpeg;base64," + base64.b64encode(stream.getvalue()).decode()
+
+
+def save_pixels(src, path, values):
+    a = recipe(values)
+    im = render(src, a)
+    im.save(path, "JPEG", quality=a["quality"])
+    # The source filename follows -TagsFromFile in the UTF-8 argument stream.
+    if "\n" in str(src) or "\r" in str(src):
+        raise ValueError("Недопустимое имя файла")
+    tags = ["-XMP:all", "-IPTC:all", "--XMP:Orientation"]
+    if not a["strip"]:
+        tags += ["-EXIF:all", "--IFD1:all", "--Orientation", "--ThumbnailImage",
+                 f"-EXIF:ExifImageWidth={im.width}", f"-EXIF:ExifImageHeight={im.height}"]
+    _invoke(["-overwrite_original", path], ["-TagsFromFile", str(src.absolute()), *tags])
+    if a["strip"] and json.loads(run("-j", "-EXIF:all", path))[0].keys() - {"SourceFile"}:
+        raise ValueError("Не удалось удалить EXIF")
+
+
+def stamp_copy(r, path, include_note):
     x, y = r["point"]
     dt = datetime.fromisoformat(r["stamp"])
     if not dt.tzinfo or not (-180 <= x <= 180 and -90 <= y <= 90):
         raise ValueError("Проверьте GPS и часовой пояс")
     utc = dt.astimezone(timezone.utc)
+    tags = dict(
+        DateTimeOriginal=dt.strftime(FMT),
+        ModifyDate=dt.strftime(FMT),
+        CreateDate=dt.strftime(FMT),
+        GPSDateStamp=utc.strftime("%Y:%m:%d"),
+        GPSTimeStamp=utc.strftime("%H:%M:%S"),
+        GPSLatitudeRef="S" if y < 0 else "N",
+        GPSLongitudeRef="W" if x < 0 else "E",
+        OffsetTimeOriginal=dt.isoformat()[-6:],
+    )
+    old = str(read(path).get("Description", ""))
+    label = description_for_copy(old, include_note)
+    run(
+        "-overwrite_original",
+        "-n",
+        *[f"-EXIF:{k}={v}" for k, v in tags.items()],
+        f"-EXIF:GPSLatitude={abs(y)}",
+        f"-EXIF:GPSLongitude={abs(x)}",
+        "-EXIF:GPSVersionID=2 3 0 0",
+        path,
+        description=label if label != old else None,
+    )
+    d = read(path)
+    for k, v in tags.items():
+        if d.get(k) != v:
+            raise ValueError(f"Ошибка проверки {k}: {d.get(k)} ≠ {v}")
+    if (
+        str(d.get("Description", "")) != label
+        or d.get("GPSVersionID") != "2 3 0 0"
+        or abs(d["GPSLatitude"] - y) > 1e-7
+        or abs(d["GPSLongitude"] - x) > 1e-7
+    ):
+        raise ValueError("Не прошла проверка GPS/XMP")
+
+
+
+def write(r, folder, *, include_note=False, photo_only=False):
+    src = Path(r["path"])
+    edits = r.get("adjustments")
+    suffix = ".jpg" if edits else src.suffix
+    label = "_edit" if photo_only else "_geo"
     folder.mkdir(exist_ok=True, parents=True)
     if shutil.disk_usage(folder).free < src.stat().st_size * 3 + 1000000:
         raise OSError("Недостаточно места")
-    fd, tmp = tempfile.mkstemp(suffix=src.suffix, dir=folder)
+    fd, tmp = tempfile.mkstemp(suffix=suffix, dir=folder)
     os.close(fd)
     path = Path(tmp)
     try:
         with Image.open(src) as im:
             im.verify()
-        shutil.copyfile(src, path)
-        tags = dict(
-            DateTimeOriginal=dt.strftime(FMT),
-            ModifyDate=dt.strftime(FMT),
-            CreateDate=dt.strftime(FMT),
-            GPSDateStamp=utc.strftime("%Y:%m:%d"),
-            GPSTimeStamp=utc.strftime("%H:%M:%S"),
-            GPSLatitudeRef="S" if y < 0 else "N",
-            GPSLongitudeRef="W" if x < 0 else "E",
-            OffsetTimeOriginal=dt.isoformat()[-6:],
-        )
-        old = str(read(path).get("Description", ""))
-        label = description_for_copy(old, include_note)
-        run(
-            "-overwrite_original",
-            "-n",
-            *[f"-EXIF:{k}={v}" for k, v in tags.items()],
-            f"-EXIF:GPSLatitude={abs(y)}",
-            f"-EXIF:GPSLongitude={abs(x)}",
-            "-EXIF:GPSVersionID=2 3 0 0",
-            path,
-            description=label if label != old else None,
-        )
-        d = read(path)
-        for k, v in tags.items():
-            if d.get(k) != v:
-                raise ValueError(f"Ошибка проверки {k}: {d.get(k)} ≠ {v}")
-        if (
-            str(d.get("Description", "")) != label
-            or d.get("GPSVersionID") != "2 3 0 0"
-            or abs(d["GPSLatitude"] - y) > 1e-7
-            or abs(d["GPSLongitude"] - x) > 1e-7
-        ):
-            raise ValueError("Не прошла проверка GPS/XMP")
+        if edits:
+            save_pixels(src, path, edits)
+        else:
+            shutil.copyfile(src, path)
+        if not photo_only:
+            stamp_copy(r, path, include_note)
         with Image.open(path) as im:
             im.verify()
         for i in range(10000):
-            dest = folder / (src.stem + "_geo" + (f"_{i}" if i else "") + src.suffix)
+            dest = folder / (src.stem + label + (f"_{i}" if i else "") + suffix)
             try:
                 if os.name == "nt":
                     path.rename(dest)

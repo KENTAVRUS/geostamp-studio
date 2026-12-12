@@ -18,7 +18,7 @@
     <aside>
       <h2><img src="icon.svg" width="36" />GeoStamp</h2>
       <nav></nav>
-      <small>STUDIO &nbsp; / &nbsp; 0.2.2</small>
+      <small>STUDIO &nbsp; / &nbsp; 0.3.0</small>
     </aside>
     <main>
       <header>
@@ -27,7 +27,7 @@
           id="project"
           value="Новый проект"
           title="Название проекта"
-        /><span id="counter"></span><span id="status">Запуск…</span
+        /><button id="learn">? Обучение</button><span id="counter"></span><span id="status">Запуск…</span
         ><button id="saveProject">Сохранить проект</button>
       </header>
       <article>
@@ -78,7 +78,8 @@
               ><input data-c id="recursive" type="checkbox" checked />
               Подпапки</label
             ><button id="remove">Убрать выбранные</button
-            ><button data-go="2">К карте →</button>
+            ><button class="primary" data-go="10" id="toEditor">Редактор фото →</button>
+            <button data-go="2">Пропустить и к карте →</button>
           </div>
           <p>
             Перетащите фотографии или папки в окно. Для правки нажмите на имя
@@ -333,11 +334,52 @@
             ><button data-go="8">Экспорт и импорт настроек</button>
           </div>
           <p class="output"></p>
-          <p id="home"></p>
+          <label><input id="hints" type="checkbox" checked /> Показывать обучение при запуске</label><p id="home"></p>
           <p>
             Точность GPS находится в разделе «Геолокация», часовой пояс в «Дата
             и время». Пустой источник карт использует OpenStreetMap.
           </p>
+        </section>
+        <section id="editor">
+          <div class="bar"><h1>Редактор фото</h1><small>Необязательный шаг</small>
+            <button data-go="2" id="skipPhoto">Перейти к карте →</button></div>
+          <div class="bar" id="scopeBar">
+            <button data-go="1">← Фотографии</button>
+            <select id="sample" aria-label="Фото для просмотра"></select>
+            <select id="scope" aria-label="К каким фото применить"></select>
+          </div>
+          <div class="workspace">
+            <div class="canvasBox">
+              <div id="canvas"><img id="proof" alt="" hidden/><span id="emptyPhoto">Добавьте фотографии для просмотра</span></div>
+              <div class="bar"><label><input type="checkbox" id="before"/> Оригинал</label>
+                <span id="photoState"></span></div>
+              <div class="bar" id="photoActions">
+                <button class="primary" id="applyPhoto">Применить к проекту</button>
+                <button id="exportPhoto">Сохранить JPEG…</button>
+                <button id="undoPhoto">Убрать правки</button>
+              </div>
+              <small>«Применить» закрепляет правки до записи GPS. «Сохранить JPEG» сразу создаёт копии без добавления GPS и времени. Прозрачность и углы после поворота заполняются белым.</small>
+              <div id="photoProgress" hidden><progress max="1"></progress>
+                <button data-action="pause">Пауза</button>
+                <button data-action="resume">Продолжить</button>
+                <button data-action="cancel">Отменить</button></div>
+              <p id="photoResult" role="status"></p>
+            </div>
+            <div class="card" id="controls">
+              <div class="bar"><b>Кадр</b><button id="resetPhoto">Сбросить</button></div>
+              <label><input type="checkbox" id="mirror"/> Отразить по горизонтали</label>
+              <div id="geometry"></div>
+              <small>Обрезать от каждого края, %</small>
+              <div id="crop"></div>
+              <h3>Свет и цвет</h3><div id="colors"></div>
+              <h3>Вывод JPEG</h3>
+              <label>Длинная сторона, px <input id="edge" type="number" value="0" min="0" max="16000"/></label>
+              <small>0 — оставить размер после обрезки</small>
+              <div id="compression"></div>
+              <label><input type="checkbox" id="strip"/> Удалить исходный EXIF</label><br/>
+              <small>XMP и IPTC могут содержать координаты и описание. Новые метки из плана добавляются после очистки.</small>
+            </div>
+          </div>
         </section>
         <div id="table" hidden>
           <div class="bar">
@@ -365,6 +407,12 @@
         </div>
       </article>
     </main>
+    <div id="coach" hidden role="region" aria-label="Обучение">
+      <div class="bar"><b id="lesson"></b><button id="dismiss" aria-label="Закрыть обучение">×</button></div>
+      <strong id="topic"></strong><p id="explain"></p>
+      <label id="lastHint" hidden><input type="checkbox" id="noHints"/> Больше не показывать подсказки</label>
+      <div class="bar"><button id="prevTip">← Назад</button><button class="primary" id="nextTip">Далее →</button></div>
+    </div>
     <div id="toast" hidden></div>
     <dialog>
       <h2 id="filename"></h2>
@@ -392,6 +440,8 @@
     <script src="../node_modules/leaflet/dist/leaflet.js"></script>
     <script src="../node_modules/leaflet-draw/dist/leaflet.draw.js"></script>
     <script src="map.js"></script>
+    <script src="editor.js"></script>
+    <script src="coach.js"></script>
     <script src="studio.js"></script>
   </body>
 </html>

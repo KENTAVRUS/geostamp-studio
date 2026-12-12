@@ -23,6 +23,8 @@ jobs:
         run: |
           node --check web/studio.js
           node --check web/map.js
+          node --check web/editor.js
+          node --check web/coach.js
       - name: Build and verify
         shell: cmd
         run: |

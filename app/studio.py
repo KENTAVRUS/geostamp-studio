@@ -44,11 +44,38 @@ class Studio:
             saved = db.load("auto", "last") or {}
             self.rows = saved.get("rows", [])
             return dict(
+                hints=db.load("preferences", "hints") is not False,
                 rows=self.rows,
                 c=saved.get("c"),
                 tz=sorted(available_timezones()),
                 home=str(self.home),
             )
+        if op == "hints":
+            db.save("preferences", "hints", bool(d["enabled"]))
+            return True
+        if op == "photoPreview":
+            return metadata.preview(rows[d["id"]]["path"], d["values"])
+        if op in ("adjust", "photoExport"):
+            subset = [rows[i] for i in dict.fromkeys(d["ids"])]
+            if not subset:
+                raise ValueError("Сначала выберите фото")
+            values = metadata.recipe(d["values"]) if d["values"] is not None else None
+            if op == "photoExport":
+                if not values:
+                    raise ValueError("Задайте параметры")
+                copies = [dict(r, adjustments=values, processed=None, error="") for r in subset]
+                info = self.job.run(copies, dict(c, save="flat"), self.progress, photo_only=True)
+                info["failures"] = [r["name"] + " · " + r["error"] for r in copies
+                                    if r.get("error") and r.get("processed")]
+                return info
+            for r in subset:
+                if values:
+                    r["adjustments"] = values
+                else:
+                    r.pop("adjustments", None)
+                if r.get("out") or r.get("processed"):
+                    reset(r)
+            return rows
         if op == "search":
             q = d["query"].strip()
             if q in self.searches:

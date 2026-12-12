@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/KENTAVRUS/geostamp-studio/actions/workflows/windows.yml"><img alt="Сборка Windows" src="https://github.com/KENTAVRUS/geostamp-studio/actions/workflows/windows.yml/badge.svg?branch=main"></a>
-  <img alt="Версия 0.2.2 Preview" src="https://img.shields.io/badge/preview-0.2.2-7167ea?style=flat">
+  <img alt="Версия 0.3.0 Preview" src="https://img.shields.io/badge/preview-0.3.0-7167ea?style=flat">
   <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776ab?style=flat">
   <img alt="Интерфейс на русском" src="https://img.shields.io/badge/интерфейс-RU-087f73?style=flat">
 </p>
@@ -18,6 +18,8 @@
 </p>
 
 **GeoStamp Studio** создаёт для серии фотографий синтетические GPS-координаты и время съёмки. Вы очерчиваете область на карте, задаёте интервал и проверяете назначения до записи. Программа сохраняет отдельные копии и сверяет результат через ExifTool.
+
+**Редактор фото** работает с одним снимком, выделенными строками или всей серией. Откройте его после импорта, чтобы поправить кадр, свет и цвет. Можно сразу сохранить JPEG без добавления меток или применить правки к проекту. Для знакомства с интерфейсом нажмите **Обучение**.
 
 > [!IMPORTANT]
 > Сгенерированные значения подходят для тестов и демонстраций. Они не подтверждают место и время реальной съёмки. Для научных наблюдений используйте фактические данные.

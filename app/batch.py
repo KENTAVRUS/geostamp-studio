@@ -18,8 +18,8 @@ class Batch:
         self.stop.set()
         self.resume.set()
 
-    def run(self, rows, c, update=lambda info: None):
-        if not rows or any(not r.get("point") or not r.get("stamp") for r in rows):
+    def run(self, rows, c, update=lambda info: None, *, photo_only=False):
+        if not rows or not photo_only and any(not r.get("point") or not r.get("stamp") for r in rows):
             raise ValueError("Сначала сформируйте полный план")
         if c["save"] != "near" and not c["output"]:
             raise ValueError("Выберите папку для копий")
@@ -36,7 +36,7 @@ class Batch:
             try:
                 if c["save"] == "tree":
                     folder /= src.parent.relative_to(r["root"])
-                dest = write(r, folder, include_note=c.get("includeNote", False))
+                dest = write(r, folder, include_note=c.get("includeNote", False), photo_only=photo_only)
                 r.update(out=dest, status="Проверено", error="")
             except Exception as e:
                 logging.exception("Ошибка записи %s", src)
@@ -45,6 +45,8 @@ class Batch:
             return r["status"]
 
         workers = min(16, max(1, int(c["workers"])))
+        if any(r.get("adjustments") for r in rows):
+            workers = min(workers, 2)
         with ThreadPoolExecutor(max_workers=workers) as pool:
             todo = iter(rows)
             pending = {}

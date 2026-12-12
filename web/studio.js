@@ -92,10 +92,15 @@ function autosave() {
   clearTimeout(timer);
   timer = setTimeout(() => api("auto", { c: config() }), 300);
 }
-function show(i) {
+function show(i, touring = false) {
+  if (!touring) closeCoach();
+  if (current === 10 && i !== 10 && !touring && photoDirty &&
+      !confirm("Уйти без применения текущих настроек редактора?")) return;
+  if (current === 10 && i !== 10) photoDirty = false;
+  if (i === 10 && current !== 10) openEditor();
   current = i;
   $$("section").forEach((s, j) => s.classList.toggle("active", i === j));
-  $$("nav button").forEach((s, j) => s.classList.toggle("active", i === j));
+  $$("nav button").forEach((s, j) => s.classList.toggle("active", i === +s.dataset.step));
   $("table").hidden = ![1, 4].includes(i);
   if (i === 1 || i === 4) {
     $(i === 1 ? "photos" : "preview").append($("table"));
@@ -181,6 +186,7 @@ function table() {
       diff: "Сдвиг",
       zone: "Область",
     });
+  cols.adjustments = "Правки";
   cols.status = "Статус";
   cols.error = "Ошибка";
   let tr = head.insertRow();
@@ -225,7 +231,8 @@ function table() {
         let img = new Image();
         cell.append(img);
         thumb(i, img);
-      } else if (k === "name") button(r.name, () => edit(i), cell);
+      } else if (k === "adjustments") button(r.adjustments ? "✓ JPEG" : "Изменить", () => { show(10); loadPhoto(i); }, cell);
+      else if (k === "name") button(r.name, () => edit(i), cell);
       else
         cell.textContent =
           { x: r.point?.[0], y: r.point?.[1], diff }[k] ?? r[k] ?? "—";
@@ -301,6 +308,8 @@ $("focusMap").onclick = () => {
   });
 };
 async function importPaths(paths, kind = "files") {
+  if (current === 10 && photoDirty && !confirm("Добавить файлы и сбросить неприменённые правки?")) return;
+  photoDirty = false;
   rows = await task("import", { paths, kind });
   show(1);
   refresh();
@@ -375,7 +384,7 @@ $("run").onclick = () => run(false);
 $("retry").onclick = () => run(true);
 function progress(p) {
   if (!p.total) return;
-  document.querySelector("progress").value = p.done / p.total;
+  $$("progress").forEach(el => el.value = p.done / p.total);
   $("progressText").textContent =
     (p.cancelled
       ? "Остановлено"
@@ -518,11 +527,14 @@ async function init() {
     "История",
     "Шаблоны",
     "Настройки",
+    "Редактор фото",
   ].entries()) {
     let b = button(name, () => show(i), document.querySelector("nav")),
       icon = document.createElement("b");
-    icon.textContent = ["⌂", "▧", "⌖", "◷", "◉", "▷", "▤", "↺", "▦", "⚙"][i];
+    icon.textContent = ["⌂", "▧", "⌖", "◷", "◉", "▷", "▤", "↺", "▦", "⚙", "◩"][i];
+    b.dataset.step = i;
     b.prepend(icon);
+    if (i === 10) document.querySelectorAll("nav button")[1].after(b);
   }
   $$("[data-go]").forEach((b) => (b.onclick = () => show(+b.dataset.go)));
   $("from").value = $("to").value = new Date().toLocaleDateString("sv-SE");
@@ -537,6 +549,8 @@ async function init() {
   restore(res.c);
   style();
   setupMap();
+  initEditor();
+  initCoach(res.hints);
   ready = true;
   show(0);
   refresh();
@@ -564,6 +578,7 @@ async function init() {
     );
     $("relief").append(el);
   }
+  if (res.hints) startCoach();
   document.body.dataset.ready = "yes";
 }
 new QWebChannel(qt.webChannelTransport, (channel) => {

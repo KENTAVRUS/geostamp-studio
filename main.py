@@ -91,7 +91,7 @@ class Bridge(QObject):
             if not 0 <= d["id"] < len(self.studio.rows):
                 return send("")
             path = self.studio.rows[d["id"]]["path"]
-        if op in ("run", "import", "plan", "gps", "date"):
+        if op in ("run", "photoExport", "import", "plan", "gps", "date"):
             self.studio.job = Batch()
 
         def work():
