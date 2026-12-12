@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>GeoStamp Studio</title>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' file: qrc:; img-src 'self' file: data: https://tile.openstreetmap.org http://localhost:* http://127.0.0.1:*; style-src 'self' file: 'unsafe-inline'; object-src 'none'; base-uri 'none'"
+    />
+    <link rel="stylesheet" href="../node_modules/leaflet/dist/leaflet.css" />
+    <link
+      rel="stylesheet"
+      href="../node_modules/leaflet-draw/dist/leaflet.draw.css"
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <aside>
+      <h2><img src="icon.svg" width="36" />GeoStamp</h2>
+      <nav></nav>
+      <small>STUDIO &nbsp; / &nbsp; 0.2.2</small>
+    </aside>
+    <main>
+      <header>
+        <input
+          data-c
+          id="project"
+          value="Новый проект"
+          title="Название проекта"
+        /><span id="counter"></span><span id="status">Запуск…</span
+        ><button id="saveProject">Сохранить проект</button>
+      </header>
+      <article>
+        <section>
+          <div class="hero">
+            <svg viewBox="0 0 390 260" id="relief"></svg
+            ><small>GEOSTAMP &nbsp; / &nbsp; STUDIO</small>
+            <h1>Геометки для серии фотографий</h1>
+            <p>
+              Задайте область и время съёмки.<br />Проверьте план перед записью
+              в копии.
+            </p>
+            <div class="bar">
+              <button class="primary" data-go="1">＋ Добавить фотографии</button
+              ><button data-go="2">Открыть карту →</button>
+            </div>
+          </div>
+          <div class="grid">
+            <div class="card">
+              <small>Фотографии</small>
+              <h1 id="total">0</h1>
+              в проекте
+            </div>
+            <div class="card">
+              <small>Предпросмотр</small>
+              <h1 id="planned">0</h1>
+              с датой и GPS
+            </div>
+            <div class="card">
+              <small>Обработка</small>
+              <h1 id="verified">0</h1>
+              проверенных копий
+            </div>
+          </div>
+          <h3>Сохранённые проекты</h3>
+          <div id="projects"></div>
+          <p>
+            В отчётах созданные координаты и время отмечены как синтетические.
+            Они не подтверждают место и время реальной съёмки.
+          </p>
+        </section>
+        <section>
+          <h1>Фотографии</h1>
+          <div class="bar">
+            <button class="primary" id="files">＋ Файлы</button
+            ><button id="folder">Из папки</button
+            ><label
+              ><input data-c id="recursive" type="checkbox" checked />
+              Подпапки</label
+            ><button id="remove">Убрать выбранные</button
+            ><button data-go="2">К карте →</button>
+          </div>
+          <p>
+            Перетащите фотографии или папки в окно. Для правки нажмите на имя
+            файла.
+          </p>
+          <div id="photos"></div>
+        </section>
+        <section>
+          <h1>Геолокация</h1>
+          <div class="bar">
+            <input id="query" placeholder="Город или 55.75, 37.62" /><button
+              id="find"
+            >
+              Найти</button
+            ><button id="full">На весь экран</button
+            ><button id="inGeo">Импорт GeoJSON</button
+            ><button id="outGeo">Экспорт</button>
+          </div>
+          <div class="bar">
+            <label
+              ><input id="exclude" type="checkbox" /> Исключить новую
+              область</label
+            ><button id="fit">Все точки</button><span id="coords"></span
+            ><span id="tileError"></span>
+          </div>
+          <div id="map"></div>
+          <div id="areas"></div>
+          <div class="grid card">
+            <label
+              >Распределение<select data-c id="distribution">
+                <option value="area">По площади</option>
+                <option value="equal">Поровну между зонами</option>
+              </select></label
+            >
+            <label
+              >Между точками, м<input
+                data-c
+                id="space"
+                type="number"
+                min="0"
+                value="0"
+            /></label>
+            <label
+              >От границы, м<input
+                data-c
+                id="margin"
+                type="number"
+                min="0"
+                value="0"
+            /></label>
+            <label
+              >Знаков после запятой<input
+                data-c
+                id="precision"
+                type="number"
+                min="1"
+                max="8"
+                value="6" /></label
+            ><label
+              >Seed<input data-c id="seed" placeholder="Случайный" /></label
+            ><button class="primary" data-go="3">Дата и время →</button>
+          </div>
+        </section>
+        <section>
+          <h1>Дата и время</h1>
+          <div class="card grid">
+            <label>Начальная дата<input data-c type="date" id="from" /></label
+            ><label>Конечная дата<input data-c type="date" id="to" /></label
+            ><label
+              >Часовой пояс<input
+                data-c
+                id="tz"
+                list="timezones"
+                value="Europe/Moscow" /><datalist id="timezones"></datalist
+            ></label>
+            <label
+              >С<input
+                data-c
+                type="time"
+                step="1"
+                id="begin"
+                value="09:00:00" /></label
+            ><label
+              >До<input
+                data-c
+                type="time"
+                step="1"
+                id="end"
+                value="18:00:00" /></label
+            ><label
+              >Интервал, с<input
+                data-c
+                id="interval"
+                type="number"
+                min="0"
+                value="1"
+            /></label>
+          </div>
+          <div class="card">
+            <div class="bar" id="days"></div>
+            <p>
+              Для ночного интервала выберите время окончания раньше начала. День
+              недели относится к началу интервала.
+            </p>
+            <div class="bar">
+              <select data-c id="mode">
+                <option value="random">Случайно</option>
+                <option value="uniform">Равномерно</option>
+                <option value="sequence">По порядку</option>
+                <option value="date">Сохранить исходное время</option>
+                <option value="time">Сохранить исходную дату</option></select
+              ><label
+                ><input data-c type="checkbox" id="unique" checked /> Без
+                повторов</label
+              >
+            </div>
+          </div>
+          <button class="primary" id="make">Сформировать план →</button>
+        </section>
+        <section>
+          <h1>Предпросмотр</h1>
+          <div class="bar">
+            <button id="regen">Пересоздать всё</button
+            ><button id="oneGPS">Новый GPS</button
+            ><button id="oneTime">Новое время</button
+            ><button data-go="2">На карте</button
+            ><button data-go="6">Экспорт плана</button
+            ><button class="primary" data-go="5">К обработке →</button>
+          </div>
+          <p>
+            Генерация учитывает выбор строк. При записи копий обрабатывается
+            весь проект.
+          </p>
+          <div id="preview"></div>
+        </section>
+        <section>
+          <h1>Обработка</h1>
+          <div class="card">
+            <div class="bar">
+              <select data-c id="save">
+                <option value="flat">В отдельную папку</option>
+                <option value="tree">Сохранить подпапки</option>
+                <option value="near">Рядом с оригиналом</option></select
+              ><button class="choose">Выбрать папку</button
+              ><button class="open">Открыть папку</button>
+            </div>
+            <p class="output"></p>
+            <label>
+              <input data-c id="includeNote" type="checkbox" />
+              Добавлять примечание GeoStamp в описание фото
+            </label>
+            <p>
+              К имени копии добавляется суффикс _geo. Оригиналы останутся без
+              изменений.
+            </p>
+          </div>
+          <div class="card">
+            <h3 id="progressText">Ожидание запуска</h3>
+            <progress max="1" value="0"></progress>
+            <p id="stats"></p>
+            <div class="bar">
+              <button class="primary" id="run">Создать копии</button
+              ><button id="retry">Повторить ошибки</button
+              ><button data-action="pause">Пауза</button
+              ><button data-action="resume">Продолжить</button
+              ><button data-action="cancel">Отменить</button>
+            </div>
+          </div>
+          <div id="errors"></div>
+        </section>
+        <section>
+          <h1>Отчёты</h1>
+          <div class="card">
+            <p>
+              Экспорт текущего плана или результатов обработки с отметкой о
+              синтетических данных.
+            </p>
+            <div class="bar" id="formats"></div>
+            <p id="report"></p>
+            <button class="choose">Выбрать папку</button
+            ><button class="open">Открыть папку</button>
+            <p class="output"></p>
+          </div>
+        </section>
+        <section>
+          <h1>История</h1>
+          <div id="history"></div>
+        </section>
+        <section>
+          <h1>Шаблоны</h1>
+          <div class="card">
+            <div class="bar">
+              <input id="template" placeholder="Название" /><input
+                data-c
+                id="description"
+                placeholder="Описание"
+              /><button class="primary" id="saveTemplate">
+                Сохранить параметры
+              </button>
+            </div>
+            <p>
+              Загрузите шаблон, измените параметры и сохраните под тем же или
+              новым именем.
+            </p>
+            <button id="loadConfig">Импорт JSON</button>
+            <button id="saveConfig">Экспорт JSON</button>
+          </div>
+          <div id="templates"></div>
+        </section>
+        <section>
+          <h1>Настройки</h1>
+          <div class="card grid">
+            <label
+              >Тема<select data-c id="theme">
+                <option value="dark">Тёмная</option>
+                <option value="light">Светлая</option>
+              </select></label
+            >
+            <label
+              >Масштаб, %<input
+                data-c
+                type="number"
+                id="scale"
+                min="70"
+                max="160"
+                value="100" /></label
+            ><label
+              >Потоки<input
+                data-c
+                id="workers"
+                type="number"
+                min="1"
+                max="16"
+                value="3" /></label
+            ><label
+              >Формат отчёта<select data-c id="format">
+                <option>xlsx</option>
+                <option>csv</option>
+                <option>json</option>
+                <option>geojson</option>
+              </select></label
+            ><label
+              >Карты XYZ<input
+                data-c
+                id="tiles"
+                placeholder="http://localhost:8000/{z}/{x}/{y}.png" /></label
+            ><label
+              ><input data-c id="auto" type="checkbox" checked />
+              Автосохранение</label
+            ><button class="choose">Папка по умолчанию</button
+            ><button id="clear">Очистить миниатюры</button
+            ><button data-go="8">Экспорт и импорт настроек</button>
+          </div>
+          <p class="output"></p>
+          <p id="home"></p>
+          <p>
+            Точность GPS находится в разделе «Геолокация», часовой пояс в «Дата
+            и время». Пустой источник карт использует OpenStreetMap.
+          </p>
+        </section>
+        <div id="table" hidden>
+          <div class="bar">
+            <input id="filter" placeholder="Поиск по имени" /><select
+              id="state"
+            >
+              <option value="">Все статусы</option>
+              <option>План</option>
+              <option>Готово</option>
+              <option>Проверено</option>
+              <option>Ошибка</option></select
+            ><button id="all">Выделить все</button
+            ><button id="none">Снять выбор</button><span id="selected"></span>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="bar">
+            <button id="back">←</button><span id="page"></span
+            ><button id="next">→</button>
+          </div>
+        </div>
+      </article>
+    </main>
+    <div id="toast" hidden></div>
+    <dialog>
+      <h2 id="filename"></h2>
+      <img id="image" />
+      <p id="detail"></p>
+      <div class="grid">
+        <label>Широта<input id="latitude" type="number" step="any" /></label
+        ><label>Долгота<input id="longitude" type="number" step="any" /></label
+        ><label
+          >Локальная дата и время<input
+            id="stamp"
+            type="datetime-local"
+            step="1"
+        /></label>
+      </div>
+      <p>Ручная точка может выходить за границы нарисованных зон.</p>
+      <div class="bar">
+        <button class="primary" id="apply">Применить</button
+        ><button id="deletePoint">Убрать точку</button
+        ><button id="focusMap">На карте</button
+        ><button id="close">Закрыть</button>
+      </div>
+    </dialog>
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+    <script src="../node_modules/leaflet/dist/leaflet.js"></script>
+    <script src="../node_modules/leaflet-draw/dist/leaflet.draw.js"></script>
+    <script src="map.js"></script>
+    <script src="studio.js"></script>
+  </body>
+</html>

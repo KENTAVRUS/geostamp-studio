@@ -1,0 +1,12 @@
+{
+  "dependencies": {
+    "leaflet": "1.9.4",
+    "leaflet-draw": "1.0.4"
+  },
+  "name": "geostamp-studio",
+  "private": true,
+  "optionalDependencies": {
+    "exiftool-vendored.exe": "13.65.0",
+    "exiftool-vendored.pl": "13.65.0"
+  }
+}
