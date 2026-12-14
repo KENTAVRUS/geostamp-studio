@@ -9,7 +9,7 @@ from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageOps, ImageEnhance
+from PIL import Image, ImageOps, ImageEnhance, UnidentifiedImageError
 from pillow_heif import register_heif_opener
 
 register_heif_opener()
@@ -25,7 +25,39 @@ TOOL = (
 )
 MARK = "GeoStamp Studio | SYNTHETIC GPS AND TIME | Not verified capture data"
 FMT = "%Y:%m:%d %H:%M:%S"
-EXT = {".jpeg", ".jpg", ".png", ".tiff", ".tif", ".webp", ".heic"}
+# Only raster decoders that do not require external rendering programs.
+RASTER = set("""
+    JPEG PNG TIFF WEBP HEIF AVIF GIF BMP DIB JPEG2000 ICO ICNS PSD TGA PCX DCX
+    PPM QOI DDS SGI SUN XBM XPM CUR MPO PCD BLP FITS IM MSP GBR
+""".split())
+RAW = {".cr2", ".cr3", ".nef", ".nrw", ".arw", ".dng", ".raf", ".rw2",
+       ".orf", ".pef", ".srw", ".3fr", ".rwl", ".raw"}
+EXT = {ext for ext, fmt in Image.registered_extensions().items() if fmt in RASTER}
+EXT.update(RAW | {".jfi", ".jif", ".pjpeg", ".pjp", ".jfif", ".apng", ".avif", ".heif"})
+FILTER = "Изображения (" + " ".join("*" + e for e in sorted(EXT)) + ");;Все файлы (*)"
+NATIVE = {"JPEG": ".jpg", "PNG": ".png", "TIFF": ".tif", "WEBP": ".webp",
+          "HEIF": ".heic", "AVIF": ".avif"}
+
+
+def open_image(path):
+    path = Path(path)
+    if path.suffix.lower() in RAW:
+        for tag in ("-JpgFromRaw", "-PreviewImage", "-OtherImage"):
+            data = run("-b", tag, path)
+            if data.startswith(b"\xff\xd8"):
+                return Image.open(BytesIO(data), formats=["JPEG"])
+        raise ValueError("В RAW нет доступного JPEG-превью")
+    return Image.open(path, formats=tuple(f for f in Image.OPEN if f in RASTER))
+
+
+def output_suffix(path, fmt):
+    if path.suffix.lower() in RAW or fmt not in NATIVE:
+        return ".jpg"
+    ext = path.suffix.lower()
+    if ext in {".jpg", ".jpeg", ".tif", ".tiff", ".png", ".webp", ".heic", ".heif", ".avif"}:
+        if Image.registered_extensions().get(ext) == fmt:
+            return path.suffix
+    return NATIVE[fmt]
 
 
 def run(*args, description=None):
@@ -41,7 +73,7 @@ def run(*args, description=None):
         return _invoke(args, [f"-XMP-dc:Description-x-default<={caption}"])
 
 
-def _invoke(args, extra=()):
+def _invoke(args, extra=(), *, partial=False):
     # Feed absolute paths through UTF-8 stdin to avoid the Windows command line limit.
     paths = [str(x.absolute()) for x in args if isinstance(x, Path)]
     opts = [str(x) for x in args if not isinstance(x, Path)]
@@ -59,7 +91,7 @@ def _invoke(args, extra=()):
         timeout=100,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    if p.returncode:
+    if p.returncode and not (partial and p.stdout):
         raise ValueError(p.stderr.decode("utf8", "replace") or "ExifTool error")
     return p.stdout
 
@@ -87,60 +119,77 @@ def normalize(d):
 
 
 def inspect_many(pairs):
+    indexed = {}
     try:
-        data = json.loads(
-            run(
-                "-j",
-                "-n",
-                "-EXIF:GPSLatitude",
-                "-EXIF:GPSLongitude",
-                "-EXIF:GPSLatitudeRef",
-                "-EXIF:GPSLongitudeRef",
-                "-EXIF:DateTimeOriginal",
-                "-ImageWidth",
-                "-ImageHeight",
-                *[p for p, _ in pairs],
-            )
-        )
-        indexed = {Path(d["SourceFile"]): normalize(d) for d in data}
-    except (ValueError, KeyError, subprocess.TimeoutExpired):
-        indexed = {}
-    return [inspect(p, root, indexed.get(p.absolute())) for p, root in pairs]
+        # Keep valid EXIF results even when a sibling is corrupt or unsupported.
+        data = json.loads(_invoke([
+            "-j", "-n", "-EXIF:GPSLatitude", "-EXIF:GPSLongitude",
+            "-EXIF:GPSLatitudeRef", "-EXIF:GPSLongitudeRef", "-EXIF:DateTimeOriginal",
+            *[p for p, _ in pairs],
+        ], partial=True))
+        for d in data:
+            try:
+                indexed[Path(d["SourceFile"])] = normalize(d)
+            except (TypeError, ValueError, KeyError):
+                continue
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return [inspect(p, root, indexed.get(p.absolute(), {})) for p, root in pairs]
 
 
 def inspect(path, root=None, info=None):
-    r = dict(
-        path=str(path),
-        root=str(root or path.parent),
-        name=path.name,
-        size=0,
-        status="Готово",
-        error="",
-    )
+    r = dict(path=str(path), root=str(root or path.parent), name=path.name,
+             size=0, status="Готово", error="")
     try:
         r["size"] = path.stat().st_size
-        d = info or read(path)
-        if not d.get("ImageWidth"):
-            raise ValueError("Не удалось прочитать изображение")
+        with open_image(path) as im:
+            w, h = im.size
+            fmt = im.format
+            raw = path.suffix.lower() in RAW
+            convert = raw or fmt not in NATIVE
+            r["conversion"] = ("RAW → JPEG-превью" if raw else
+                               f"{fmt} → JPEG" if convert else fmt)
+            if getattr(im, "n_frames", 1) > 1:
+                r["conversion"] += " · первый кадр" if convert else " · серия"
+            if convert:
+                im.load()
+            else:
+                im.verify()
+        if info is None:
+            try:
+                info = read(path)
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                info = {}
+        d = info
         r.update(
             old=d.get("DateTimeOriginal"),
             lat=d.get("GPSLatitude"),
             lon=d.get("GPSLongitude"),
-            resolution=f"{d['ImageWidth']} × {d['ImageHeight']}",
+            resolution=f"{w} × {h}",
         )
+    except UnidentifiedImageError:
+        r.update(status="Ошибка", error="Повреждённый файл или неподдерживаемый формат")
     except Exception as exc:
-        r.update(status="Ошибка", error=str(exc))
+        r.update(status="Ошибка", error=str(exc) or type(exc).__name__)
     return r
 
 
-@lru_cache(400)
 def thumb(path):
-    with Image.open(path) as im:
+    stat = Path(path).stat()
+    return _thumbnail(path, stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(400)
+def _thumbnail(path, mtime_ns, size):
+    with open_image(path) as im:
         im.draft("RGB", (256, 180))
         im.thumbnail((256, 180))
         stream = BytesIO()
         ImageOps.exif_transpose(im).convert("RGB").save(stream, "JPEG")
         return "data:image/jpeg;base64," + base64.b64encode(stream.getvalue()).decode()
+
+
+thumb.cache_clear = _thumbnail.cache_clear
 
 
 def description_for_copy(old: str, include_note: bool) -> str:
@@ -176,9 +225,7 @@ def recipe(values):
 
 def render(src, settings, preview=False):
     a = recipe(settings)
-    with Image.open(src) as raw:
-        if getattr(raw, "n_frames", 1) != 1:
-            raise ValueError("Для редактора нужен одиночный кадр")
+    with open_image(src) as raw:
         if preview:
             raw.draft("RGB", (1400, 1400))
         im = ImageOps.exif_transpose(raw)
@@ -282,7 +329,10 @@ def stamp_copy(r, path, include_note):
 def write(r, folder, *, include_note=False, photo_only=False):
     src = Path(r["path"])
     edits = r.get("adjustments")
-    suffix = ".jpg" if edits else src.suffix
+    with open_image(src) as im:
+        convert = im.format not in NATIVE or src.suffix.lower() in RAW
+        suffix = ".jpg" if edits else output_suffix(src, im.format)
+        im.verify()
     label = "_edit" if photo_only else "_geo"
     folder.mkdir(exist_ok=True, parents=True)
     if shutil.disk_usage(folder).free < src.stat().st_size * 3 + 1000000:
@@ -291,10 +341,8 @@ def write(r, folder, *, include_note=False, photo_only=False):
     os.close(fd)
     path = Path(tmp)
     try:
-        with Image.open(src) as im:
-            im.verify()
-        if edits:
-            save_pixels(src, path, edits)
+        if edits or convert:
+            save_pixels(src, path, edits or {"quality": 95})
         else:
             shutil.copyfile(src, path)
         if not photo_only:

@@ -93,6 +93,7 @@ function autosave() {
   timer = setTimeout(() => api("auto", { c: config() }), 300);
 }
 function show(i, touring = false) {
+  if (i !== 2 && $("mapFrame").classList.contains("expanded")) mapScreen(false);
   if (!touring) closeCoach();
   if (current === 10 && i !== 10 && !touring && photoDirty &&
       !confirm("Уйти без применения текущих настроек редактора?")) return;
@@ -115,7 +116,7 @@ function show(i, touring = false) {
     list(i === 0 ? "project" : i === 7 ? "history" : "template");
   document.querySelector("article").scrollTop = 0;
 }
-function refresh() {
+function refresh(redraw = true) {
   $("total").textContent = rows.length;
   $("counter").textContent = rows.length + " фото";
   $("planned").textContent = rows.filter((r) => r.point && r.stamp).length;
@@ -129,7 +130,7 @@ function refresh() {
     p.textContent = r.name + " · " + r.error;
     $("errors").append(p);
   }
-  if (current === 1 || current === 4) table();
+  if (redraw && (current === 1 || current === 4)) table();
   if (current === 2) mapRefresh();
   autosave();
 }
@@ -157,9 +158,11 @@ function visible() {
 function thumb(i, img) {
   api("thumb", { id: i })
     .then((src) => {
-      if (img.isConnected && src) img.src = src;
+      if (img.isConnected && src && (img !== $("image") || editing === i)) img.src = src;
     })
-    .catch(() => {});
+    .catch(() => {
+      if (img.isConnected) img.alt = "Нет превью";
+    });
 }
 function table() {
   let ids = visible(),
@@ -174,6 +177,7 @@ function table() {
     name: "Имя ↕",
     size: "Байт ↕",
     resolution: "Размер",
+    conversion: "Формат",
     lat: "Широта",
     lon: "Долгота",
     old: "Дата ↕",
@@ -309,10 +313,27 @@ $("focusMap").onclick = () => {
 };
 async function importPaths(paths, kind = "files") {
   if (current === 10 && photoDirty && !confirm("Добавить файлы и сбросить неприменённые правки?")) return;
+  if (working) return notify("Дождитесь завершения операции");
+  $("stopImport").hidden = false;
+  let result;
+  try {
+    result = await task("import", { paths, kind, summary: true });
+  } finally {
+    $("stopImport").hidden = true;
+  }
+  if (!result) return;
+  const {stats} = result;
+  rows = result.rows;
   photoDirty = false;
-  rows = await task("import", { paths, kind });
+  $("filter").value = $("state").value = "";
+  page = 0;
+  $("importInfo").textContent = (stats.cancelled ? "Импорт остановлен. " : "") +
+    "Добавлено " + stats.added + " · Уже в проекте " + stats.duplicates +
+    " · Других файлов " + stats.skipped + " · Ошибок " + stats.errors;
+  $("importIssues").hidden = !stats.errors;
+  $("importIssues").querySelector("p").textContent = stats.examples.join("\n");
   show(1);
-  refresh();
+  refresh(false);
 }
 $("files").onclick = () => importPaths(null);
 $("folder").onclick = () => importPaths(null, "folder");
@@ -349,7 +370,7 @@ async function plan(op, all = false) {
   if (op !== "plan" && selected.size) c.seed = "";
   rows = await task(op, { ids, c });
   show(4);
-  refresh();
+  refresh(false);
 }
 $("make").onclick = () => plan("plan");
 $("regen").onclick = () => plan("plan", true);
@@ -383,6 +404,10 @@ async function run(retry) {
 $("run").onclick = () => run(false);
 $("retry").onclick = () => run(true);
 function progress(p) {
+  if (p.scanning) {
+    $("status").textContent = "Импорт · " + p.done + " фото · " + p.file;
+    return;
+  }
   if (!p.total) return;
   $$("progress").forEach(el => el.value = p.done / p.total);
   $("progressText").textContent =
@@ -511,10 +536,36 @@ $("find").onclick = async () => {
   map.setView([y, x], 13);
 };
 $("fit").onclick = () => fit();
-$("full").onclick = () =>
-  document.fullscreenElement
-    ? document.exitFullscreen()
-    : $("map").requestFullscreen();
+async function mapScreen(enabled) {
+  if (enabled && current !== 2) return;
+  closeCoach();
+  $("mapFrame").classList.toggle("expanded", enabled);
+  $("leaveMap").hidden = !enabled;
+  const state = await api("mapScreen", {enabled});
+  requestAnimationFrame(() => {
+    map.invalidateSize({pan: false});
+    (enabled ? $("leaveMap") : $("full")).focus({preventScroll:true});
+  });
+  return state;
+}
+function mapKey(key) {
+  const dialog = document.querySelector("dialog[open]");
+  if (dialog) {
+    if (key === "Esc") dialog.close();
+    return;
+  }
+  if (key === "Esc" && targetTip) return finishCoach();
+  const expanded = $("mapFrame").classList.contains("expanded");
+  if (expanded || (key === "F11" && current === 2)) mapScreen(!expanded);
+}
+$("full").onclick = () => mapScreen(true);
+$("leaveMap").onclick = () => mapScreen(false);
+document.addEventListener("keydown", e => {
+  if (!e.repeat && (e.key === "Escape" || e.key === "F11") && !targetTip && current === 2) {
+    e.preventDefault();
+    mapKey(e.key === "Escape" ? "Esc" : "F11");
+  }
+}, true);
 async function init() {
   for (let [i, name] of [
     "Главная",

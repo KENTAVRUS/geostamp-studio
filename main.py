@@ -7,14 +7,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtGui import QDesktopServices, QIcon, QShortcut, QKeySequence
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from app.batch import Batch
-from app.metadata import ROOT, run, thumb
+from app.metadata import FILTER, ROOT, run, thumb
 from app.studio import Studio
 
 
@@ -40,6 +40,17 @@ class Bridge(QObject):
         def send(value):
             self.result.emit(i, json.dumps(dict(value=value), ensure_ascii=False))
 
+        if op == "mapScreen":
+            if d["enabled"] and not self.view.isFullScreen():
+                self.was_maximized = self.view.isMaximized()
+                self.view.showFullScreen()
+            elif not d["enabled"] and self.view.isFullScreen():
+                if getattr(self, "was_maximized", False):
+                    self.view.showMaximized()
+                else:
+                    self.view.showNormal()
+            self.view.escapeShortcut.setEnabled(self.view.isFullScreen())
+            return send(self.view.isFullScreen())
         if op == "control":
             job = self.studio.job
             {"pause": job.resume.clear, "resume": job.resume.set, "cancel": job.cancel}[
@@ -56,14 +67,14 @@ class Bridge(QObject):
                     self.view,
                     "Добавить фотографии",
                     "",
-                    "Фото (*.jpg *.jpeg *.png *.tif *.tiff *.webp *.heic)",
+                    FILTER,
                 )[0]
             else:
                 d["paths"] = [
                     QFileDialog.getExistingDirectory(self.view, "Выберите папку")
                 ]
             if not any(d["paths"]):
-                return send(self.studio.rows)
+                return send(None)
         if op in ("readJson", "writeJson"):
             if op == "readJson":
                 file = QFileDialog.getOpenFileName(
@@ -177,15 +188,16 @@ def main(flow=None):
     settings.setAttribute(
         QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True
     )
-    settings.setAttribute(
-        QWebEngineSettings.WebAttribute.FullScreenSupportEnabled, True
-    )
-
-    def fullscreen(req):
-        req.accept()
-        view.showFullScreen() if req.toggleOn() else view.showNormal()
-
-    view.page().fullScreenRequested.connect(fullscreen)
+    # Qt owns the window state. Keep shortcuts working even when Leaflet has focus.
+    for key in ("Esc", "F11"):
+        shortcut = QShortcut(QKeySequence(key), view)
+        if key == "Esc":
+            view.escapeShortcut = shortcut
+            shortcut.setEnabled(False)
+        shortcut.setAutoRepeat(False)
+        shortcut.activated.connect(
+            lambda k=key: view.page().runJavaScript(f"window.mapKey?.('{k}')")
+        )
     view.resize(1320, 840)
     view.setWindowTitle("GeoStamp Studio")
     view.setWindowIcon(QIcon(str(ROOT / "web/icon.svg")))

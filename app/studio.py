@@ -1,4 +1,5 @@
 import json
+import os
 import time
 import urllib.parse
 import urllib.request
@@ -100,28 +101,74 @@ class Studio:
             self.searches[q] = [float(found[0]["lat"]), float(found[0]["lon"])]
             return self.searches[q]
         if op == "import":
-            seen = {Path(r["path"]) for r in rows}
-            todo = []
+            seen = {Path(r["path"]).resolve() for r in rows}
+            start = len(rows)
+            pending = []
+            stats = dict(duplicates=0, skipped=0, errors=0, examples=[])
+            stop = self.job.stop.is_set
+
+            def failed(reason):
+                stats["errors"] += 1
+                if len(stats["examples"]) < 5:
+                    stats["examples"].append(str(reason))
+
+            def flush():
+                for item in metadata.inspect_many(pending):
+                    if item["error"]:
+                        failed(item["name"] + " · " + item["error"])
+                    else:
+                        rows.append(item)
+                pending.clear()
+
+            def add(file, root, explicit=False):
+                if not explicit and file.suffix and file.suffix.lower() not in metadata.EXT:
+                    stats["skipped"] += 1
+                    return
+                try:
+                    key = file.resolve(strict=True)
+                    if key in seen:
+                        stats["duplicates"] += 1
+                        return
+                    if not file.is_file():
+                        return
+                    seen.add(key)
+                    pending.append((file, root))
+                except (OSError, RuntimeError) as exc:
+                    failed(exc)
+                if len(pending) >= 64:
+                    flush()
+                    self.progress(dict(scanning=True, done=len(rows)-start, file=root.name))
+
             for name in d["paths"]:
-                p = Path(name)
-                for file in (
-                    (p.rglob("*") if c["recursive"] else p.glob("*"))
-                    if p.is_dir()
-                    else [p]
-                ):
-                    if (
-                        file.suffix.lower() in metadata.EXT
-                        and file not in seen
-                        and file.is_file()
-                    ):
-                        seen.add(file)
-                        todo.append((file, p if p.is_dir() else p.parent))
-            for i in range(0, len(todo), 64):
-                if self.job.stop.is_set():
+                if stop():
                     break
-                self.progress(dict(file=todo[i][0].name, total=len(todo), done=i))
-                rows.extend(metadata.inspect_many(todo[i : i + 64]))
-            return rows
+                if not name:
+                    continue
+                root = Path(name).absolute()
+                if not root.is_dir():
+                    add(root, root.parent, True)
+                    continue
+                for folder, dirs, names in os.walk(root, onerror=failed):
+                    if stop():
+                        break
+                    # Windows junctions can lead back to a parent tree.
+                    if c.get("recursive", True):
+                        dirs[:] = sorted(
+                            n for n in dirs
+                            if not os.path.isjunction(os.path.join(folder, n))
+                            and not os.path.islink(os.path.join(folder, n))
+                        )
+                    else:
+                        dirs.clear()
+                    self.progress(dict(scanning=True, done=len(rows)-start, file=Path(folder).name))
+                    for filename in sorted(names):
+                        if stop():
+                            break
+                        add(Path(folder) / filename, root)
+            if pending and not stop():
+                flush()
+            stats.update(added=len(rows)-start, cancelled=stop())
+            return dict(rows=rows, stats=stats) if d.get("summary") else rows
         if op == "remove":
             ids = set(d["ids"])
             self.rows = [r for i, r in enumerate(rows) if i not in ids]

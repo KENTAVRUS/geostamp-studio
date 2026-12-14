@@ -264,9 +264,17 @@ tr:hover,
   position: relative;
   overflow: hidden;
 }
-#map:fullscreen {
-  height: 100vh;
+#mapFrame.expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 4500;
+  background: var(--bg);
 }
+#mapFrame.expanded #map { height: 100%; border-radius: 0 }
+#leaveMap { position:absolute; top:16px; right:18px; z-index:1100; box-shadow:0 3px 14px #0006; max-width:75% }
+body:has(#mapFrame.expanded) section.active { animation:none }
+#importIssues p { white-space:pre-line }
+#importInfo:empty { display:none }
 #areas button {
   padding: 6px 10px;
   margin: 4px;

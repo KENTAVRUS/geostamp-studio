@@ -35,7 +35,10 @@ def start(view):
     $("nextTip").click()
     if((await api("init")).hints || !$("coach").hidden) throw Error("Hints setting")
     output=FOLDER
-    await importPaths([SOURCE])
+    $("filter").value = "missing"
+    $("state").value = "Ошибка"
+    await importPaths([FOLDER, SOURCE])
+    if(visible().length !== 1 || !$("importInfo").textContent.includes("Добавлено 1")) throw Error("Hidden import")
     if(rows.length!==1)throw Error('Import')
     show(10)
     $("mirror").click()
@@ -48,6 +51,18 @@ def start(view):
     if(!rows[0].adjustments?.mirror)throw Error("Apply")
     show(2)
     map.fire('draw:created',{layerType:'rectangle',layer:L.rectangle([[55.7,37.5],[55.8,37.7]])})
+    const pause = ms => new Promise(resolve=>setTimeout(resolve,ms))
+    for (const exit of ["button", "Escape", "F11"]) {
+      if (!(await mapScreen(true))) throw Error("Not fullscreen")
+      await pause(150)
+      if (!$("leaveMap").getClientRects().length || $("map").clientHeight < innerHeight*0.9)
+        throw Error("Map size or exit button")
+      if(exit==="button") $("leaveMap").click()
+      else document.dispatchEvent(new KeyboardEvent("keydown",{key:exit}))
+      await pause(150)
+      if (!$("leaveMap").hidden || $("mapFrame").classList.contains("expanded") || zones.length!==1)
+        throw Error("Exit "+exit)
+    }
     show(3)
     await plan('plan')
     if(!rows[0].point||!rows[0].stamp||!document.querySelector('tbody tr'))throw Error('Plan')

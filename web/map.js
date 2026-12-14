@@ -1,4 +1,4 @@
-let map, layer, markers, tiles;
+let map, layer, markers, tiles, areaRequest = 0;
 function setupMap() {
   Object.assign(L.drawLocal.draw.toolbar.buttons, {
     polygon: "Полигон",
@@ -86,10 +86,13 @@ function mapReset() {
       source,
     )
   )
-    throw Error(
-      "Для XYZ используйте локальный адрес http://localhost:порт/{z}/{x}/{y}.png",
-    );
-  if (!tiles || tiles._url !== source) {
+  {
+    notify("Проверьте адрес XYZ. Пример — http://localhost:8080/{z}/{x}/{y}.png");
+    if (tiles) tiles.remove();
+    tiles = null;
+    source = "";
+  }
+  if (source && (!tiles || tiles._url !== source)) {
     if (tiles) tiles.remove();
     tiles = L.tileLayer(source, {
       attribution:
@@ -133,6 +136,7 @@ function fit() {
     );
 }
 async function areas() {
+  const request = ++areaRequest;
   $("areas").replaceChildren();
   zones.forEach((f, i) =>
     button(
@@ -147,6 +151,7 @@ async function areas() {
     ),
   );
   let sizes = await api("areas", { c: config() });
+  if (request !== areaRequest) return;
   $$("#areas button").forEach(
     (b, i) =>
       (b.textContent =

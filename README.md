@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/KENTAVRUS/geostamp-studio/actions/workflows/windows.yml"><img alt="Сборка Windows" src="https://github.com/KENTAVRUS/geostamp-studio/actions/workflows/windows.yml/badge.svg?branch=main"></a>
-  <img alt="Версия 0.3.0 Preview" src="https://img.shields.io/badge/preview-0.3.0-7167ea?style=flat">
+  <img alt="Версия 0.3.1 Preview" src="https://img.shields.io/badge/preview-0.3.1-7167ea?style=flat">
   <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776ab?style=flat">
   <img alt="Интерфейс на русском" src="https://img.shields.io/badge/интерфейс-RU-087f73?style=flat">
 </p>
@@ -54,7 +54,7 @@
 
 ## Результат
 
-- **Копии** получают суффикс `_geo`. При совпадении имён программа добавляет номер. Поддерживаются JPEG, PNG, TIFF, WebP и HEIC при наличии подходящего кодека.
+- **Копии** получают суффикс `_geo`. При совпадении имён программа добавляет номер. JPEG, PNG, TIFF, WebP, HEIF и AVIF поддерживают запись меток без пересжатия. Дополнительные форматы, включая BMP и GIF, выводятся в JPEG. Для RAW нужно встроенное JPEG-превью.
 - **Отчёт XLSX** содержит сводку, список фото, ошибки, настройки генерации и географические территории. Для других инструментов доступны CSV, JSON и GeoJSON.
 - **Проект** хранит снимки в виде ссылок на локальные файлы и сохраняет план. **Шаблон** позволяет применить те же настройки к другой серии.
 

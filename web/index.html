@@ -18,7 +18,7 @@
     <aside>
       <h2><img src="icon.svg" width="36" />GeoStamp</h2>
       <nav></nav>
-      <small>STUDIO &nbsp; / &nbsp; 0.3.0</small>
+      <small>STUDIO &nbsp; / &nbsp; 0.3.1</small>
     </aside>
     <main>
       <header>
@@ -28,7 +28,7 @@
           value="Новый проект"
           title="Название проекта"
         /><button id="learn">? Обучение</button><span id="counter"></span><span id="status">Запуск…</span
-        ><button id="saveProject">Сохранить проект</button>
+        ><button id="stopImport" hidden data-action="cancel">Остановить импорт</button><button id="saveProject">Сохранить проект</button>
       </header>
       <article>
         <section>
@@ -76,7 +76,7 @@
             ><button id="folder">Из папки</button
             ><label
               ><input data-c id="recursive" type="checkbox" checked />
-              Подпапки</label
+              Включая все подпапки</label
             ><button id="remove">Убрать выбранные</button
             ><button class="primary" data-go="10" id="toEditor">Редактор фото →</button>
             <button data-go="2">Пропустить и к карте →</button>
@@ -85,6 +85,9 @@
             Перетащите фотографии или папки в окно. Для правки нажмите на имя
             файла.
           </p>
+          <p id="importInfo" role="status"></p>
+          <details id="importIssues" hidden><summary>Почему файлы пропущены</summary><p></p></details>
+          <small>Столбец «Формат» показывает преобразование при записи меток. Для RAW используется встроенное JPEG-превью. При переводе в JPEG сохраняется первый кадр на белом фоне.</small>
           <div id="photos"></div>
         </section>
         <section>
@@ -105,7 +108,10 @@
             ><button id="fit">Все точки</button><span id="coords"></span
             ><span id="tileError"></span>
           </div>
-          <div id="map"></div>
+          <div id="mapFrame">
+            <div id="map"></div>
+            <button id="leaveMap" class="primary" hidden>↙ Выйти из полноэкранного режима · Esc</button>
+          </div>
           <div id="areas"></div>
           <div class="grid card">
             <label

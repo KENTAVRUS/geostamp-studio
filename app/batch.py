@@ -45,7 +45,7 @@ class Batch:
             return r["status"]
 
         workers = min(16, max(1, int(c["workers"])))
-        if any(r.get("adjustments") for r in rows):
+        if any(r.get("adjustments") or "→" in r.get("conversion", "") for r in rows):
             workers = min(workers, 2)
         with ThreadPoolExecutor(max_workers=workers) as pool:
             todo = iter(rows)
